@@ -1,0 +1,579 @@
+[gml_api]
+module GMRevenueCat;
+
+// GMRevenueCat: RevenueCat in-app purchases and subscriptions for GameMaker.
+//   Android: purchases-android (Kotlin, Google Play Billing).  iOS: purchases-ios (StoreKit), called through its
+//   Objective-C API.  Windows / macOS / Linux: stubs; every call answers RevenueCatStatus.NotSupported.
+//   HTML5: not supported (every call returns undefined and does nothing).
+//
+// Conventions
+//  - Every function returns a RevenueCatStatus at once (Ok = the request was started).
+//  - Every function that takes a callback calls it EXACTLY ONCE, on a later frame, on the game's thread, even when the
+//    returned status is not Ok. The callback gets one struct, `result`:
+//        result.success             bool
+//        result.status              RevenueCatStatus (SdkError when RevenueCat itself failed)
+//        result.error_code          RevenueCatErrorCode (None when there is no RevenueCat error)
+//        result.error_message       string ("" on success)
+//        result.underlying_message  string (the store's own message, often "")
+//    plus the fields named next to each function. The struct shapes (CustomerInfo, Offerings, Offering, Package,
+//    StoreProduct, EntitlementInfo, ...) are listed in the function reference (docs/).
+//  - Dates are numbers: milliseconds since 1970-01-01 UTC (`*_ms` fields), undefined when there is none.
+
+// ============================================================
+// Enums
+// ============================================================
+
+// Returned by every function, and result.status in every callback
+[global, bind = typed_gml]
+enum RevenueCatStatus : int32
+{
+    Ok = 0,
+    // revenuecat_configure has not succeeded yet
+    NotConfigured = -1,
+    // Not available on this platform (desktop, or a store that lacks the feature)
+    NotSupported = -2,
+    // An argument is empty or out of range (result.error_message says which)
+    InvalidArgument = -3,
+    // A purchase or restore is already running: wait for its callback
+    Busy = -4,
+    // Android: no Activity to show the store's UI on
+    NoActivity = -5,
+    // revenuecat_configure was already called (RevenueCat can be configured once per run)
+    AlreadyConfigured = -6,
+    // The offering / package is not in the last revenuecat_get_offerings result: get the offerings first
+    UnknownPackage = -7,
+    // The product (or Android subscription option) was not fetched yet: get offerings or products first
+    UnknownProduct = -8,
+    // RevenueCat answered with an error: see result.error_code
+    SdkError = -100,
+}
+
+// RevenueCat's error codes (ErrorCode / PurchasesErrorCode), with iOS numbering on every platform.
+[global, bind = typed_gml]
+enum RevenueCatErrorCode : int32
+{
+    None = -1,
+    Unknown = 0,
+    PurchaseCancelled = 1,
+    StoreProblem = 2,
+    PurchaseNotAllowed = 3,
+    PurchaseInvalid = 4,
+    ProductNotAvailableForPurchase = 5,
+    ProductAlreadyPurchased = 6,
+    ReceiptAlreadyInUse = 7,
+    InvalidReceipt = 8,
+    MissingReceiptFile = 9,
+    Network = 10,
+    InvalidCredentials = 11,
+    UnexpectedBackendResponse = 12,
+    ReceiptInUseByOtherSubscriber = 13,
+    InvalidAppUserId = 14,
+    OperationAlreadyInProgress = 15,
+    UnknownBackend = 16,
+    InvalidAppleSubscriptionKey = 17,
+    Ineligible = 18,
+    InsufficientPermissions = 19,
+    PaymentPending = 20,
+    InvalidSubscriberAttributes = 21,
+    LogOutAnonymousUser = 22,
+    Configuration = 23,
+    Unsupported = 24,
+    EmptySubscriberAttributes = 25,
+    ProductDiscountMissingIdentifier = 26,
+    ProductDiscountMissingSubscriptionGroupIdentifier = 28,
+    CustomerInfo = 29,
+    SystemInfo = 30,
+    BeginRefundRequest = 31,
+    ProductRequestTimedOut = 32,
+    ApiEndpointBlocked = 33,
+    InvalidPromotionalOffer = 34,
+    OfflineConnection = 35,
+    FeatureNotAvailableInCustomEntitlementsComputationMode = 36,
+    SignatureVerificationFailed = 37,
+    FeatureNotSupportedWithStoreKit1 = 38,
+    InvalidWebPurchaseToken = 39,
+    PurchaseBelongsToOtherUser = 40,
+    ExpiredWebPurchaseToken = 41,
+    TestStoreSimulatedPurchase = 42,
+}
+
+[global, bind = typed_gml]
+enum RevenueCatLogLevel : int32
+{
+    Verbose = 0,
+    Debug = 1,
+    Info = 2,
+    Warn = 3,
+    Error = 4,
+}
+
+[global, bind = typed_gml]
+enum RevenueCatCacheFetchPolicy : int32
+{
+    // The default: cached info if any, fetched otherwise
+    CachedOrFetched = 0,
+    // Always ask RevenueCat's servers
+    FetchCurrent = 1,
+    // Cached info if it is not stale, fetched otherwise
+    NotStaleCachedOrFetched = 2,
+    // Never go to the network (fails when nothing is cached)
+    CacheOnly = 3,
+}
+
+[global, bind = typed_gml]
+enum RevenueCatPurchasesAreCompletedBy : int32
+{
+    // RevenueCat finishes / acknowledges every transaction (the default)
+    RevenueCat = 0,
+    // Your own code finishes transactions (observer mode)
+    MyApp = 1,
+}
+
+// iOS only
+[global, bind = typed_gml]
+enum RevenueCatStoreKitVersion : int32
+{
+    Default = 0,
+    StoreKit1 = 1,
+    StoreKit2 = 2,
+}
+
+[global, bind = typed_gml]
+enum RevenueCatEntitlementVerificationMode : int32
+{
+    Disabled = 0,
+    Informational = 1,
+}
+
+[global, bind = typed_gml]
+enum RevenueCatVerificationResult : int32
+{
+    NotRequested = 0,
+    Verified = 1,
+    Failed = 2,
+    VerifiedOnDevice = 3,
+}
+
+[global, bind = typed_gml]
+enum RevenueCatStore : int32
+{
+    AppStore = 0,
+    MacAppStore = 1,
+    PlayStore = 2,
+    Stripe = 3,
+    Promotional = 4,
+    UnknownStore = 5,
+    Amazon = 6,
+    RcBilling = 7,
+    External = 8,
+    Paddle = 9,
+    TestStore = 10,
+    Galaxy = 11,
+    Roku = 12,
+    PayPal = 13,
+}
+
+[global, bind = typed_gml]
+enum RevenueCatPeriodType : int32
+{
+    Normal = 0,
+    Intro = 1,
+    Trial = 2,
+    Prepaid = 3,
+}
+
+[global, bind = typed_gml]
+enum RevenueCatOwnershipType : int32
+{
+    Purchased = 0,
+    FamilyShared = 1,
+    Unknown = 2,
+    Assigned = 3,
+}
+
+[global, bind = typed_gml]
+enum RevenueCatPackageType : int32
+{
+    Unknown = -2,
+    Custom = -1,
+    Lifetime = 0,
+    Annual = 1,
+    SixMonth = 2,
+    ThreeMonth = 3,
+    TwoMonth = 4,
+    Monthly = 5,
+    Weekly = 6,
+}
+
+[global, bind = typed_gml]
+enum RevenueCatProductCategory : int32
+{
+    Subscription = 0,
+    NonSubscription = 1,
+    Unknown = 2,
+}
+
+// iOS: the StoreKit product type. Android: Consumable is never reported (Play has no such type): one-time products are
+// NonConsumable, subscriptions AutoRenewableSubscription
+[global, bind = typed_gml]
+enum RevenueCatProductType : int32
+{
+    Unknown = -1,
+    Consumable = 0,
+    NonConsumable = 1,
+    NonRenewableSubscription = 2,
+    AutoRenewableSubscription = 3,
+}
+
+// StoreProduct.intro_price.payment_mode, Android PricingPhase.offer_payment_mode
+[global, bind = typed_gml]
+enum RevenueCatPaymentMode : int32
+{
+    None = -1,
+    PayAsYouGo = 0,
+    PayUpFront = 1,
+    FreeTrial = 2,
+}
+
+// Android PricingPhase.recurrence_mode
+[global, bind = typed_gml]
+enum RevenueCatRecurrenceMode : int32
+{
+    Unknown = 0,
+    InfiniteRecurring = 1,
+    FiniteRecurring = 2,
+    NonRecurring = 3,
+}
+
+[global, bind = typed_gml]
+enum RevenueCatIntroEligibility : int32
+{
+    Unknown = 0,
+    Ineligible = 1,
+    Eligible = 2,
+    NoIntroOfferExists = 3,
+}
+
+[global, bind = typed_gml]
+enum RevenueCatRefundRequestStatus : int32
+{
+    UserCancelled = 0,
+    Success = 1,
+    Error = 2,
+}
+
+// Android: how a subscription change (RevenueCatPurchaseOptions.old_product_id) is billed
+[global, bind = typed_gml]
+enum RevenueCatReplacementMode : int32
+{
+    Default = 0,
+    WithoutProration = 1,
+    WithTimeProration = 2,
+    ChargeFullPrice = 3,
+    ChargeProratedPrice = 4,
+    Deferred = 5,
+}
+
+// revenuecat_set_reserved_attribute: RevenueCat's reserved subscriber attributes ($email, $adjustId, ...)
+[global, bind = typed_gml]
+enum RevenueCatAttribute : int32
+{
+    Email = 0,
+    DisplayName = 1,
+    PhoneNumber = 2,
+    PushToken = 3,
+    AdjustId = 4,
+    AppsflyerId = 5,
+    FbAnonymousId = 6,
+    MparticleId = 7,
+    OnesignalId = 8,
+    OnesignalUserId = 9,
+    AirshipChannelId = 10,
+    CleverTapId = 11,
+    MixpanelDistinctId = 12,
+    FirebaseAppInstanceId = 13,
+    KochavaDeviceId = 14,
+    TenjinAnalyticsInstallationId = 15,
+    PostHogUserId = 16,
+    AirbridgeDeviceId = 17,
+    SingularDeviceId = 18,
+    MediaSource = 19,
+    Campaign = 20,
+    AdGroup = 21,
+    Ad = 22,
+    Keyword = 23,
+    Creative = 24,
+}
+
+// ============================================================
+// Options
+// ============================================================
+
+// revenuecat_configure. Only api_key is required
+[global]
+class `[[RevenueCatConfiguration]]` prototype Object
+{
+    // The platform's public SDK key from the RevenueCat dashboard (goog_... on Android, appl_... on iOS)
+    [field] property api_key : string { get; set; }
+
+    // Your own user id. undefined / "" = RevenueCat makes an anonymous id ($RCAnonymousID:...)
+    [field, type_hint = `string?`]
+    property app_user_id : gmval { get; set; }
+
+    // RevenueCatPurchasesAreCompletedBy. Default RevenueCat
+    [field, type_hint = `int32?`]
+    property purchases_are_completed_by : gmval { get; set; }
+
+    // iOS: RevenueCatStoreKitVersion. Default: the SDK's choice (StoreKit 2 where available)
+    [field, type_hint = `int32?`]
+    property store_kit_version : gmval { get; set; }
+
+    // RevenueCatEntitlementVerificationMode. Default Disabled
+    [field, type_hint = `int32?`]
+    property entitlement_verification_mode : gmval { get; set; }
+
+    // Show the store's messages (billing issues, price increases) by itself. Default true
+    [field, type_hint = `bool?`]
+    property show_in_app_messages_automatically : gmval { get; set; }
+
+    // Send RevenueCat diagnostics. Default false
+    [field, type_hint = `bool?`]
+    property diagnostics_enabled : gmval { get; set; }
+
+    // Android: allow pending transactions for prepaid plans. Default false
+    [field, type_hint = `bool?`]
+    property pending_transactions_for_prepaid_plans : gmval { get; set; }
+
+    // Locale for RevenueCat's UI and paywall texts ("es-ES"). Default: the device's
+    [field, type_hint = `string?`]
+    property preferred_ui_locale : gmval { get; set; }
+}
+
+// revenuecat_purchase_*: every field is optional
+[global]
+class `[[RevenueCatPurchaseOptions]]` prototype Object
+{
+    // Android: the subscription product being replaced (an upgrade or downgrade)
+    [field, type_hint = `string?`]
+    property old_product_id : gmval { get; set; }
+
+    // Android: RevenueCatReplacementMode used with old_product_id. Default: Play's default (WithoutProration)
+    [field, type_hint = `int32?`]
+    property replacement_mode : gmval { get; set; }
+
+    // Android: the price was personalized (EU disclosure). Default false
+    [field, type_hint = `bool?`]
+    property is_personalized_price : gmval { get; set; }
+
+    // iOS: how many of the product to buy (StoreKit 2 consumables). Default 1
+    [field, type_hint = `int32?`]
+    property quantity : gmval { get; set; }
+}
+
+// ============================================================
+// Setup
+// ============================================================
+
+// True on Android and iOS (RevenueCat is in this build); false on desktop
+[global, bind = typed_gml]
+function revenuecat_is_supported() : bool;
+
+// "GMRevenueCat <version> (RevenueCat SDK <version>)"; on desktop "GMRevenueCat <version> (stub)"
+[global, bind = typed_gml]
+function revenuecat_get_version() : string;
+
+// The last error a call returned, as text ("" when the last call succeeded)
+[global, bind = typed_gml]
+function revenuecat_get_last_error() : string;
+
+// RevenueCat's log level. Works before revenuecat_configure
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_set_log_level([type_hint = `RevenueCatLogLevel`] level: int32) : gmval;
+
+// Starts RevenueCat. Call it once, early (before any other function). Returns Ok, AlreadyConfigured,
+// InvalidArgument (no api_key), NoActivity (Android) or NotSupported
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_configure([type_hint = `RevenueCatConfiguration`] configuration: gmval) : gmval;
+
+[global, bind = typed_gml]
+function revenuecat_is_configured() : bool;
+
+// Drops every pending callback and the customer info listener. Called by itself at game end
+[global, finish_fn, bind = typed_gml]
+function revenuecat_shutdown() : unit;
+
+// ============================================================
+// Identity
+// ============================================================
+
+// The current app user id ("" before revenuecat_configure)
+[global, bind = typed_gml]
+function revenuecat_get_app_user_id() : string;
+
+// True when the current user id was made by RevenueCat (no revenuecat_log_in)
+[global, bind = typed_gml]
+function revenuecat_is_anonymous() : bool;
+
+// The store purchases go to (Android: PlayStore, Amazon...; iOS: AppStore). UnknownStore before configure
+[global, bind = typed_gml, type_hint = `RevenueCatStore`]
+function revenuecat_get_store() : gmval;
+
+// Switches to your own user id. callback(result): result.customer_info, result.created (true when RevenueCat had
+// never seen this id)
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_log_in(app_user_id: string, callback: func) : gmval;
+
+// Back to a new anonymous id. callback(result): result.customer_info. Fails with LogOutAnonymousUser when the current
+// user is already anonymous
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_log_out(callback: func) : gmval;
+
+// ============================================================
+// Customer info and entitlements
+// ============================================================
+
+// callback(result): result.customer_info
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_get_customer_info([type_hint = `RevenueCatCacheFetchPolicy`] fetch_policy: int32, callback: func) : gmval;
+
+// The next revenuecat_get_customer_info goes to the network
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_invalidate_customer_info_cache() : gmval;
+
+// callback(customer_info) each time RevenueCat has new customer info (a purchase, a renewal, a refund, the app coming
+// back to the foreground, a log in). If RevenueCat already sent some before this call, the latest is delivered soon
+// after. Replaces the previous listener
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_set_customer_info_listener(callback: func) : gmval;
+
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_remove_customer_info_listener() : gmval;
+
+// Asks the store for this account's purchases and gives them to the current user (a "Restore purchases" button).
+// May show a store sign-in. callback(result): result.customer_info
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_restore_purchases(callback: func) : gmval;
+
+// Sends the store's purchases to RevenueCat without any UI (for apps that move from another billing system).
+// callback(result): result.customer_info
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_sync_purchases(callback: func) : gmval;
+
+// ============================================================
+// Offerings and products
+// ============================================================
+
+// callback(result): result.offerings = { current: Offering or undefined, all: { <offering id>: Offering } }.
+// Its packages can then be bought with revenuecat_purchase_package
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_get_offerings(callback: func) : gmval;
+
+// The offering shown at a placement (dashboard "Placements"). callback(result): result.offering (undefined when none)
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_get_current_offering_for_placement(placement_id: string, callback: func) : gmval;
+
+// Sends subscriber attributes and refreshes the offerings at once (after attributes that change targeting).
+// callback(result): result.offerings
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_sync_attributes_and_offerings_if_needed(callback: func) : gmval;
+
+// Store products by id (also ones in no offering). callback(result): result.products = [StoreProduct]; ids the store
+// doesn't know are left out
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_get_products([type_hint = `string[]`] product_ids: gmval, callback: func) : gmval;
+
+// ============================================================
+// Purchases
+// ============================================================
+
+// Buys a package of the last revenuecat_get_offerings result. callback(result): result.customer_info,
+// result.transaction ({ transaction_identifier, product_identifier, purchase_date_ms } or undefined),
+// result.user_cancelled. One purchase at a time (Busy)
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_purchase_package(
+    offering_id: string,
+    package_id: string,
+    [type_hint = `RevenueCatPurchaseOptions?`] options: gmval,
+    callback: func
+) : gmval;
+
+// Buys a product fetched by revenuecat_get_products or held by a fetched offering. Same callback as
+// revenuecat_purchase_package
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_purchase_product(
+    product_id: string,
+    [type_hint = `RevenueCatPurchaseOptions?`] options: gmval,
+    callback: func
+) : gmval;
+
+// Android: buys one subscription option (a base plan or an offer: StoreProduct.subscription_options[i].id) of a fetched
+// product. iOS: NotSupported. Same callback as revenuecat_purchase_package
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_purchase_subscription_option(
+    product_id: string,
+    option_id: string,
+    [type_hint = `RevenueCatPurchaseOptions?`] options: gmval,
+    callback: func
+) : gmval;
+
+// ============================================================
+// Subscriber attributes
+// ============================================================
+
+// Sets one custom attribute (key must not start with "$"). value undefined or "" deletes it. Sent with the next request
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_set_attribute(key: string, [type_hint = `string?`] value: gmval) : gmval;
+
+// Sets one of RevenueCat's reserved attributes ($email, $displayName, $adjustId, $campaign...). value undefined or ""
+// deletes it
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_set_reserved_attribute([type_hint = `RevenueCatAttribute`] attribute: int32, [type_hint = `string?`] value: gmval) : gmval;
+
+// Sends the device identifiers ($idfv, $gpsAdId, $ip...) that RevenueCat's integrations use
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_collect_device_identifiers() : gmval;
+
+// ============================================================
+// Store features
+// ============================================================
+
+// Whether this device and account may pay (parental controls, no Play account). Works before revenuecat_configure.
+// callback(result): result.can_make_payments
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_can_make_payments(callback: func) : gmval;
+
+// Whether the user may get each product's free trial or intro price. callback(result): result.eligibility =
+// { <product id>: RevenueCatIntroEligibility }. Android always answers Unknown (Play decides at purchase time: use the
+// subscription options the product lists)
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_check_trial_or_intro_discount_eligibility([type_hint = `string[]`] product_ids: gmval, callback: func) : gmval;
+
+// callback(result): result.virtual_currencies = { <code>: { code, name, balance, server_description } }
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_get_virtual_currencies(callback: func) : gmval;
+
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_invalidate_virtual_currencies_cache() : gmval;
+
+// The store account's country. callback(result): result.country_code (ISO 3166 alpha-3 on iOS, alpha-2 on Android;
+// "" when unknown)
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_get_storefront_country_code(callback: func) : gmval;
+
+// Opens the store's subscription management page. callback(result) once it was opened (Android) or closed (iOS)
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_show_manage_subscriptions(callback: func) : gmval;
+
+// Shows the store's pending messages (billing issue, price increase consent) now. Only needed when the configuration
+// set show_in_app_messages_automatically to false. iOS 16+
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_show_in_app_messages() : gmval;
+
+// iOS 15+: Apple's refund request sheet for a product. callback(result): result.refund_status
+// (RevenueCatRefundRequestStatus). Android: NotSupported
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_begin_refund_request(product_id: string, callback: func) : gmval;
+
+// iOS 14+: Apple's offer code redemption sheet. Android: NotSupported
+[global, bind = typed_gml, type_hint = `RevenueCatStatus`]
+function revenuecat_present_code_redemption_sheet() : gmval;

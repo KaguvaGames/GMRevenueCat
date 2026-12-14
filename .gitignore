@@ -1,0 +1,10 @@
+# build trees
+**/source/out/
+**/source/build/
+output/
+# RevenueCat's iOS SDK (headers for the iOS build): tools/mac/fetch_revenuecat_ios.sh
+**/third_party/RevenueCat.xcframework
+# GameMaker IDE caches
+**/*.resource_order
+*.old.yy
+_work_mac/
