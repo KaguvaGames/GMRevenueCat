@@ -164,6 +164,11 @@ config.json`). Only `spec.gmidl`, `src/`, the Kotlin file and the `.yy` options 
 - Dates are numbers in **milliseconds** since 1970 (fields ending in `_ms`), `undefined` when there is none.
 - RevenueCat can't be "un-configured": `revenuecat_shutdown` (called by GameMaker at exit) only drops the listener.
 
+## Support
+
+GMRevenueCat is free, also in games that you sell (see the licence). If it helps your game, you can support Kaguva Games
+on Ko-fi: https://ko-fi.com/kaguva. Tips pay for new extensions and test devices. They are never required.
+
 ## Licenses
 
 GMRevenueCat: free to use, also in games you sell. Your game's credits must say "Uses GMRevenueCat by Kaguva Games". See [LICENSE](LICENSE).
