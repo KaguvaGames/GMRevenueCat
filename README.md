@@ -27,12 +27,25 @@ What it covers:
 Events reach GML only through callbacks (extgen), called on the game's thread on a later frame. There is nothing to
 poll.
 
+## When to use it
+
+**A good choice for:**
+
+- Subscriptions and purchases on both the App Store and Google Play, with one set of functions and no server of your own.
+- Asking one simple question, such as "does this player have premium?", also after a purchase on another device.
+
+**Better with something else:**
+
+- A few simple purchases: YoYo's own extensions for Google's and Apple's stores work without a third company in between.
+- Computer and web games: there is no store there, so every purchase call fails or does nothing.
+- A release with no time for store tests: purchases ran with RevenueCat's test store, not yet with Google Play or the App Store.
+
 ## Platforms
 
 | Platform | Binary | Status (2026-12-09) |
 |---|---|---|
 | iOS 15+ (device arm64, simulator arm64/x86_64) | `iOSSourceFromMac/GMRevenueCat.zip` (xcframework) | **Builds cleanly** (Xcode 27.2) against RevenueCat 5.107.0's headers. The game gets RevenueCat from CocoaPods. **Not run** on a device or simulator yet (the build Mac has no CocoaPods) |
-| Android (API 23+) | Kotlin in `AndroidSource/Java` | **Builds**: the demo APK compiles with RevenueCat 11.7.0 (Igor + Gradle, AGP 8.8, target SDK 36; BILLING permission merged). **Not run** on a device yet |
+| Android (API 23+) | Kotlin in `AndroidSource/Java` | **Builds**: the demo APK compiles with RevenueCat 11.7.0 (Igor + Gradle, AGP 8.8, target SDK 36; BILLING permission merged). Passes 224 of 224 checks on the Android 15 emulator with RevenueCat's test store. **Not run** on a real phone yet |
 | Windows x64 | `GMRevenueCat.dll` | Stub (RevenueCat has no desktop SDK). **Autotested: 242/242 checks pass** |
 | macOS (arm64 + x86_64) | `libGMRevenueCat.dylib` | Stub. **Autotested: 242/242 checks pass** |
 | Linux x64 | `libGMRevenueCat.so` | Stub, not built yet (needs a Linux machine: `cmake --preset linux-clang-x64-release`) |
