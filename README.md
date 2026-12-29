@@ -179,12 +179,12 @@ config.json`). Only `spec.gmidl`, `src/`, the Kotlin file and the `.yy` options 
 
 ## Support
 
-GMRevenueCat is free, also in games that you sell (see the licence). If it helps your game, you can support Kaguva Games
+GMRevenueCat is free, also in games that you sell (see the licence). If it helps your game, you can support Kaguva
 on Ko-fi: https://ko-fi.com/kaguva. Tips pay for new extensions and test devices. They are never required.
 
 ## Licenses
 
-GMRevenueCat: free to use, also in games you sell. Your game's credits must say "Uses GMRevenueCat by Kaguva Games". See [LICENSE](LICENSE).
+GMRevenueCat: free to use, also in games you sell. Your game's credits must say "Uses GMRevenueCat by Kaguva". See [LICENSE](LICENSE).
 RevenueCat's SDKs (purchases-ios, purchases-android) are
 MIT-licensed by RevenueCat, Inc. and are downloaded by CocoaPods / Gradle when the game is built; they are not
 bundled here. RevenueCat is a trademark of RevenueCat, Inc.; this extension is not made by or affiliated with
